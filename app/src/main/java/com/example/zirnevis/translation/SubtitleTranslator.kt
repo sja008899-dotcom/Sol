@@ -6,17 +6,29 @@ import com.example.zirnevis.model.TranslationMode
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslatorOptions
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -54,8 +66,45 @@ class SubtitleTranslator {
                 responseMimeType = "application/json"
                 responseSchema = translationSchema
                 temperature = 0.2f
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
             },
         )
+    }
+
+    suspend fun isOfflinePersianPackDownloaded(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val model = TranslateRemoteModel.Builder(TranslateLanguage.PERSIAN).build()
+            suspendCancellableCoroutine { cont ->
+                RemoteModelManager.getInstance().isModelDownloaded(model)
+                    .addOnSuccessListener { downloaded -> if (cont.isActive) cont.resume(downloaded) }
+                    .addOnFailureListener { if (cont.isActive) cont.resume(false) }
+            }
+        }.getOrDefault(false)
+    }
+
+    suspend fun downloadOfflinePersianPack(): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val model = TranslateRemoteModel.Builder(TranslateLanguage.PERSIAN).build()
+            val conditions = DownloadConditions.Builder().build()
+            suspendCancellableCoroutine<Unit> { cont ->
+                RemoteModelManager.getInstance().download(model, conditions)
+                    .addOnSuccessListener { if (cont.isActive) cont.resume(Unit) }
+                    .addOnFailureListener { ex -> if (cont.isActive) cont.resumeWithException(ex) }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to download ML Kit Persian language pack", e)
+            Result.failure(
+                IllegalStateException(
+                    "خطا در دانلود بسته زبان فارسی آفلاین: ${e.localizedMessage ?: "اتصال اینترنت را بررسی کنید"}",
+                    e,
+                ),
+            )
+        }
     }
 
     suspend fun translateCues(
@@ -74,66 +123,79 @@ class SubtitleTranslator {
         cues: List<SubtitleCue>,
         onProgress: (Float) -> Unit,
     ): TranslationResult = withContext(Dispatchers.IO) {
-        val batchSize = 20
+        val batchSize = GEMINI_BATCH_SIZE
         val batches = cues.chunked(batchSize)
-        val translatedMap = HashMap<Int, String>(cues.size)
-        var totalBytesSent = 0L
+        val translatedMap = ConcurrentHashMap<Int, String>(cues.size)
+        val totalBytesSent = AtomicLong(0L)
+        val completedBatches = AtomicInteger(0)
+        val concurrencyGate = Semaphore(GEMINI_PARALLEL_BATCHES)
 
-        batches.forEachIndexed { batchIdx, batch ->
-            val inputArray = JSONArray()
-            batch.forEach { cue ->
-                inputArray.put(
-                    JSONObject().apply {
-                        put("index", cue.index)
-                        put("en", cue.englishText)
-                    },
-                )
-            }
-            val prompt = buildString {
-                append("You are an expert English-to-Persian (Farsi) subtitle translator.\n")
-                append("Translate each English subtitle cue below into concise, natural, conversational Persian suitable for reading on a mobile video screen.\n")
-                append("Keep every index exact. Do not omit items. Return valid JSON matching the schema.\n")
-                append("Input cues JSON:\n")
-                append(inputArray.toString())
-            }
-            totalBytesSent += prompt.toByteArray(Charsets.UTF_8).size
+        coroutineScope {
+            batches.mapIndexed { batchIdx, batch ->
+                async {
+                    concurrencyGate.withPermit {
+                        val inputArray = JSONArray()
+                        batch.forEach { cue ->
+                            inputArray.put(
+                                JSONObject().apply {
+                                    put("index", cue.index)
+                                    put("en", cue.englishText)
+                                },
+                            )
+                        }
+                        val prompt = buildString {
+                            append("You are an expert English-to-Persian (Farsi) subtitle translator.\n")
+                            append("The English lines come from on-device speech recognition and may lack punctuation or contain minor phonetic typos across neighboring cues.\n")
+                            append("Read neighboring cues together to understand the complete sentence, silently fix minor speech-recognition errors, and translate each cue into natural, fluent, conversational Persian suitable for mobile video subtitles (with proper Persian ی/ک and half-space نیم‌فاصله).\n")
+                            append("Keep every index exact and never omit items. Return valid JSON matching the schema.\n")
+                            append("Input cues JSON:\n")
+                            append(inputArray.toString())
+                        }
+                        totalBytesSent.addAndGet(prompt.toByteArray(Charsets.UTF_8).size.toLong())
 
-            val response = try {
-                withTimeout(60_000L) {
-                    geminiModel.generateContent(prompt)
+                        val response = try {
+                            withTimeout(60_000L) {
+                                geminiModel.generateContent(prompt)
+                            }
+                        } catch (e: TimeoutCancellationException) {
+                            Log.e(TAG, "Gemini subtitle translation timed out on batch $batchIdx", e)
+                            throw IllegalStateException(
+                                "ترجمه متن به دلیل کندی اینترنت بیش از ۶۰ ثانیه طول کشید. لطفاً دوباره امتحان کنید.",
+                                e,
+                            )
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Gemini subtitle translation failed on batch $batchIdx", e)
+                            throw IllegalStateException(
+                                "خطا در ترجمه متن (فقط متن ارسال می‌شود): ${e.localizedMessage ?: "اتصال اینترنت یا تنظیمات را بررسی کنید"}",
+                                e,
+                            )
+                        }
+
+                        val rawJson = response.text
+                            ?: throw IllegalStateException("پاسخ خالی از سرویس ترجمه دریافت شد.")
+                        val root = JSONObject(rawJson)
+                        val items = root.optJSONArray("items") ?: JSONArray()
+                        for (i in 0 until items.length()) {
+                            val item = items.optJSONObject(i) ?: continue
+                            val idx = item.optInt("index", -1)
+                            val fa = EnglishTextNormalizer.normalizePersianSubtitle(item.optString("persian", ""))
+                            if (idx >= 0 && fa.isNotEmpty()) {
+                                translatedMap[idx] = fa
+                            }
+                        }
+                        val done = completedBatches.incrementAndGet()
+                        onProgress(done.toFloat() / batches.size.toFloat())
+                    }
                 }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Gemini subtitle translation timed out on batch $batchIdx", e)
-                throw IllegalStateException("ترجمه متن به دلیل کندی اینترنت بیش از ۶۰ ثانیه طول کشید. لطفاً دوباره امتحان کنید.", e)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Gemini subtitle translation failed on batch $batchIdx", e)
-                throw IllegalStateException(
-                    "خطا در ترجمه متن (فقط متن ارسال می‌شود): ${e.localizedMessage ?: "اتصال اینترنت یا تنظیمات را بررسی کنید"}",
-                    e,
-                )
-            }
-
-            val rawJson = response.text
-                ?: throw IllegalStateException("پاسخ خالی از سرویس ترجمه دریافت شد.")
-            val root = JSONObject(rawJson)
-            val items = root.optJSONArray("items") ?: JSONArray()
-            for (i in 0 until items.length()) {
-                val item = items.optJSONObject(i) ?: continue
-                val idx = item.optInt("index", -1)
-                val fa = item.optString("persian", "").trim()
-                if (idx >= 0 && fa.isNotEmpty()) {
-                    translatedMap[idx] = fa
-                }
-            }
-            onProgress((batchIdx + 1).toFloat() / batches.size.toFloat())
+            }.awaitAll()
         }
 
         val updated = cues.map { cue ->
             cue.copy(persianText = translatedMap[cue.index] ?: cue.englishText)
         }
-        TranslationResult(cues = updated, textBytesSent = totalBytesSent)
+        TranslationResult(cues = updated, textBytesSent = totalBytesSent.get())
     }
 
     private suspend fun translateWithMlKitOffline(
@@ -153,15 +215,30 @@ class SubtitleTranslator {
                     .addOnFailureListener { ex -> if (cont.isActive) cont.resumeWithException(ex) }
             }
 
-            val updated = ArrayList<SubtitleCue>(cues.size)
-            cues.forEachIndexed { idx, cue ->
-                val fa = suspendCancellableCoroutine<String> { cont ->
-                    translator.translate(cue.englishText)
+            // Reconstruct complete sentences across split cues so ML Kit translates
+            // with full grammatical context instead of broken sentence fragments.
+            val sentenceGroups = EnglishTextNormalizer.groupCuesIntoSentences(cues)
+            val translatedByCueId = HashMap<String, String>(cues.size)
+
+            sentenceGroups.forEachIndexed { groupIdx, group ->
+                val fullPersian = suspendCancellableCoroutine<String> { cont ->
+                    translator.translate(group.normalizedEnglishSentence)
                         .addOnSuccessListener { result -> if (cont.isActive) cont.resume(result) }
                         .addOnFailureListener { ex -> if (cont.isActive) cont.resumeWithException(ex) }
                 }
-                updated.add(cue.copy(persianText = fa.trim().ifBlank { cue.englishText }))
-                onProgress((idx + 1).toFloat() / cues.size.toFloat())
+                val perCuePersian = EnglishTextNormalizer.splitTranslatedPersianAcrossCues(
+                    persianSentence = fullPersian,
+                    cues = group.cues,
+                )
+                group.cues.forEachIndexed { idx, cue ->
+                    val mapped = perCuePersian.getOrElse(idx) { "" }.trim()
+                    translatedByCueId[cue.id] = mapped.ifBlank { cue.englishText }
+                }
+                onProgress((groupIdx + 1).toFloat() / sentenceGroups.size.toFloat())
+            }
+
+            val updated = cues.map { cue ->
+                cue.copy(persianText = translatedByCueId[cue.id] ?: cue.englishText)
             }
             TranslationResult(cues = updated, textBytesSent = 0L)
         } catch (e: CancellationException) {
@@ -179,5 +256,7 @@ class SubtitleTranslator {
 
     companion object {
         private const val TAG = "SubtitleTranslator"
+        private const val GEMINI_BATCH_SIZE = 45
+        private const val GEMINI_PARALLEL_BATCHES = 3
     }
 }

@@ -12,8 +12,10 @@ import com.example.zirnevis.media.VideoMetadataInspector
 import com.example.zirnevis.media.VoskEnModelState
 import com.example.zirnevis.model.AppPreferencesState
 import com.example.zirnevis.model.ExportUiState
+import com.example.zirnevis.model.OfflinePackState
 import com.example.zirnevis.model.ProcessingProgress
 import com.example.zirnevis.model.ProcessingStage
+import com.example.zirnevis.model.RetranslateUiState
 import com.example.zirnevis.model.SubtitleProject
 import com.example.zirnevis.model.SubtitleStyleConfig
 import com.example.zirnevis.model.TranslationMode
@@ -47,6 +49,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     val voskModelState: StateFlow<VoskEnModelState> = voskModelManager.state
 
+    private val _offlinePackState = MutableStateFlow<OfflinePackState>(OfflinePackState.Unknown)
+    val offlinePackState: StateFlow<OfflinePackState> = _offlinePackState.asStateFlow()
+
+    private val _retranslateState = MutableStateFlow<RetranslateUiState>(RetranslateUiState.Idle)
+    val retranslateState: StateFlow<RetranslateUiState> = _retranslateState.asStateFlow()
+
     private val _processing = MutableStateFlow(ProcessingProgress())
     val processing: StateFlow<ProcessingProgress> = _processing.asStateFlow()
 
@@ -61,16 +69,41 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private var processingJob: Job? = null
     private var exportJob: Job? = null
+    private var retranslateJob: Job? = null
 
     init {
         viewModelScope.launch {
             projectStore.loadProjects()
+            refreshOfflinePackStatus()
         }
     }
 
     fun refreshDeviceHealth() {
         _deviceHealth.value = deviceHealthChecker.inspect()
         voskModelManager.refreshStatus()
+        viewModelScope.launch { refreshOfflinePackStatus() }
+    }
+
+    private suspend fun refreshOfflinePackStatus() {
+        if (_offlinePackState.value is OfflinePackState.Downloading) return
+        val downloaded = subtitleTranslator.isOfflinePersianPackDownloaded()
+        _offlinePackState.value = if (downloaded) {
+            OfflinePackState.Ready
+        } else {
+            OfflinePackState.NotDownloaded
+        }
+    }
+
+    fun downloadOfflinePersianPack() {
+        if (_offlinePackState.value is OfflinePackState.Downloading) return
+        viewModelScope.launch {
+            _offlinePackState.value = OfflinePackState.Downloading
+            val res = subtitleTranslator.downloadOfflinePersianPack()
+            _offlinePackState.value = res.fold(
+                onSuccess = { OfflinePackState.Ready },
+                onFailure = { OfflinePackState.Error(it.localizedMessage ?: "خطا در دریافت بسته آفلاین") },
+            )
+        }
     }
 
     fun downloadVoskEnglishModel() {
@@ -115,7 +148,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 _processing.value = ProcessingProgress(
                     stage = ProcessingStage.INSPECTING_VIDEO,
-                    progressFraction = 0.04f,
+                    progressFraction = 0.03f,
                     statusMessage = "در حال بررسی مشخصات ویدئو داخل گوشی…",
                 )
 
@@ -127,7 +160,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 if (!voskModelManager.isModelInstalled()) {
                     _processing.value = ProcessingProgress(
                         stage = ProcessingStage.INSPECTING_VIDEO,
-                        progressFraction = 0.08f,
+                        progressFraction = 0.05f,
                         statusMessage = "در حال دریافت مدل گفتار انگلیسی آفلاین (~۴۰ مگابایت) برای پردازش روی گوشی…",
                         videoTitle = meta.title,
                         videoSizeBytes = meta.fileSizeBytes,
@@ -137,8 +170,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
                 _processing.value = ProcessingProgress(
                     stage = ProcessingStage.EXTRACTING_AUDIO,
-                    progressFraction = 0.12f,
-                    statusMessage = "استخراج صدای ویدئو داخل گوشی (بدون ارسال ویدئو)…",
+                    progressFraction = 0.06f,
+                    statusMessage = "استخراج سریع صدای ویدئو داخل گوشی (۰ بایت ارسال)…",
                     videoTitle = meta.title,
                     videoSizeBytes = meta.fileSizeBytes,
                 )
@@ -146,17 +179,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val englishCues = speechTranscriber.transcribeVideoOnDevice(
                     videoUri = uri,
                     durationMs = meta.durationMs,
-                    onAudioStageStarted = {
+                    onAudioStageProgress = { ap ->
                         _processing.value = _processing.value.copy(
-                            stage = ProcessingStage.TRANSCRIBING_ON_DEVICE,
-                            statusMessage = "تشخیص گفتار انگلیسی داخل گوشی (۰ بایت ارسال)…",
+                            stage = ProcessingStage.EXTRACTING_AUDIO,
+                            progressFraction = 0.06f + (ap * 0.08f),
+                            statusMessage = "استخراج صدای ویدئو داخل گوشی (${(ap * 100).toInt()}٪)…",
                         )
                     },
                     onTranscribeProgress = { p ->
                         _processing.value = _processing.value.copy(
                             stage = ProcessingStage.TRANSCRIBING_ON_DEVICE,
-                            progressFraction = 0.15f + (p * 0.55f),
-                            statusMessage = "تشخیص گفتار انگلیسی داخل گوشی (${(p * 100).toInt()}٪)…",
+                            progressFraction = 0.14f + (p * 0.58f),
+                            statusMessage = "تشخیص گفتار چند‌هسته‌ای داخل گوشی (${(p * 100).toInt()}٪)…",
                         )
                     },
                 )
@@ -170,9 +204,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     stage = ProcessingStage.TRANSLATING_TEXT,
                     progressFraction = 0.72f,
                     statusMessage = if (prefs.translationMode == TranslationMode.GEMINI_TEXT_ONLY) {
-                        "ترجمه روان ${englishCues.size} خط متن به فارسی (بدون ارسال ویدئو و صدا)…"
+                        "ترجمه سریع و روان ${englishCues.size} خط متن به فارسی (بدون ارسال ویدئو و صدا)…"
                     } else {
-                        "ترجمه آفلاین ${englishCues.size} خط متن به فارسی داخل گوشی…"
+                        "ترجمه جمله‌به‌جمله آفلاین ${englishCues.size} خط به فارسی داخل گوشی…"
                     },
                 )
 
@@ -181,7 +215,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     mode = prefs.translationMode,
                     onProgress = { tp ->
                         _processing.value = _processing.value.copy(
-                            progressFraction = 0.72f + (tp * 0.26f),
+                            progressFraction = 0.72f + (tp * 0.28f),
                         )
                     },
                 )
@@ -200,6 +234,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     textBytesSent = translationResult.textBytesSent,
                 )
                 projectStore.saveProject(project)
+                refreshOfflinePackStatus()
 
                 _processing.value = ProcessingProgress(
                     stage = ProcessingStage.COMPLETED,
@@ -217,6 +252,43 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 _processing.value = _processing.value.copy(
                     stage = ProcessingStage.ERROR,
                     errorMessage = e.localizedMessage ?: "خطا در پردازش ویدئو.",
+                )
+            }
+        }
+    }
+
+    fun resetRetranslateState() {
+        _retranslateState.value = RetranslateUiState.Idle
+    }
+
+    fun retranslateProject(projectId: String, mode: TranslationMode) {
+        if (retranslateJob?.isActive == true) return
+        retranslateJob = viewModelScope.launch {
+            val current = projectStore.getProject(projectId) ?: return@launch
+            try {
+                _retranslateState.value = RetranslateUiState.Translating(0)
+                val result = subtitleTranslator.translateCues(
+                    cues = current.cues,
+                    mode = mode,
+                    onProgress = { p ->
+                        _retranslateState.value = RetranslateUiState.Translating((p * 100).toInt().coerceIn(0, 99))
+                    },
+                )
+                projectStore.saveProject(
+                    current.copy(
+                        cues = result.cues,
+                        translationMode = mode,
+                        textBytesSent = result.textBytesSent,
+                    ),
+                )
+                _retranslateState.value = RetranslateUiState.Idle
+            } catch (e: CancellationException) {
+                _retranslateState.value = RetranslateUiState.Idle
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Project re-translation failed", e)
+                _retranslateState.value = RetranslateUiState.Error(
+                    e.localizedMessage ?: "خطا در ترجمه مجدد زیرنویس‌ها.",
                 )
             }
         }

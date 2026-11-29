@@ -323,8 +323,8 @@ class SubtitleBurnInExporter(private val context: Context) {
         private val styleConfig: SubtitleStyleConfig,
     ) : BitmapOverlay() {
 
-        private val overlayWidth = 1080
-        private val overlayHeight = 280
+        private val overlayWidth = 960
+        private val overlayHeight = 220
         private val emptyBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
         private val bitmapA = Bitmap.createBitmap(overlayWidth, overlayHeight, Bitmap.Config.ARGB_8888)
         private val bitmapB = Bitmap.createBitmap(overlayWidth, overlayHeight, Bitmap.Config.ARGB_8888)

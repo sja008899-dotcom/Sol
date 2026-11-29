@@ -60,10 +60,17 @@
     <!-- Settings & Samsung A12 Health -->
     <string name="settings_title">تنظیمات و بهینه‌سازی گوشی</string>
     <string name="translation_mode_title">موتور ترجمه متن به فارسی</string>
-    <string name="mode_gemini_title">ترجمه هوشمند متن‌محور (آنلاین — Gemini)</string>
-    <string name="mode_gemini_sub">فقط متن انگلیسی استخراج‌شده ارسال می‌شود (ویدئو و صدا هرگز ارسال نمی‌شوند) و ترجمه طبیعی و محاوره‌ای تحویل می‌دهد.</string>
-    <string name="mode_mlkit_title">ترجمه کاملاً آفلاین داخل گوشی (ML Kit)</string>
-    <string name="mode_mlkit_sub">بدون نیاز به اینترنت پس از دانلود بسته زبان؛ مناسب وقتی هیچ دسترسی اینترنتی ندارید.</string>
+    <string name="mode_gemini_title">ترجمه هوشمند متن‌محور (آنلاین — سریع و دقیق)</string>
+    <string name="mode_gemini_sub">فقط متن انگلیسی استخراج‌شده ارسال می‌شود (ویدئو و صدا هرگز ارسال نمی‌شوند). ترجمه بسیار روان، طبیعی و همگام با جملات قبلی و بعدی.</string>
+    <string name="mode_mlkit_title">ترجمه کاملاً آفلاین جمله‌به‌جمله (ML Kit)</string>
+    <string name="mode_mlkit_sub">بدون اینترنت پس از دریافت بسته زبان (~۳۰ مگابایت)؛ جملات کامل را بازسازی و داخل گوشی ترجمه می‌کند.</string>
+    <string name="offline_pack_ready">بسته زبان فارسی آفلاین روی گوشی آماده است</string>
+    <string name="offline_pack_missing">بسته زبان فارسی آفلاین هنوز دانلود نشده است (~۳۰ مگابایت)</string>
+    <string name="offline_pack_downloading">در حال دریافت بسته زبان فارسی آفلاین…</string>
+    <string name="offline_pack_download_btn">دانلود بسته زبان آفلاین</string>
+    <string name="retranslate_online_btn">ترجمه مجدد با هوش مصنوعی (آنلاین)</string>
+    <string name="retranslate_offline_btn">ترجمه مجدد آفلاین</string>
+    <string name="retranslate_progress_fmt">در حال ترجمه مجدد زیرنویس‌ها… %1$d٪</string>
     <string name="subtitle_style_title">ظاهر زیرنویس فارسی</string>
     <string name="font_size_fmt">اندازه فونت: %1$d</string>
     <string name="bg_opacity_fmt">شفافیت پس‌زمینه زیرنویس: %1$d٪</string>

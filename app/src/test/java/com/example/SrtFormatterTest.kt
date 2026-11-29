@@ -3,6 +3,7 @@ package com.example
 import com.example.zirnevis.model.SrtFormatter
 import com.example.zirnevis.model.SubtitleCue
 import com.example.zirnevis.model.WordTimestamp
+import com.example.zirnevis.translation.EnglishTextNormalizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,7 +11,7 @@ import org.junit.Test
 class SrtFormatterTest {
 
     @Test
-    fun segmentWordsToCues_splitsOnNaturalPauseAndFormatsSrt() {
+    fun segmentWordsToCues_splitsOnNaturalPauseAndNormalizesEnglish() {
         val words = listOf(
             WordTimestamp("hello", 0L, 400L),
             WordTimestamp("world", 450L, 900L),
@@ -19,8 +20,8 @@ class SrtFormatterTest {
         )
         val cues = SrtFormatter.segmentWordsToCues(words, totalDurationMs = 10_000L)
         assertEquals(2, cues.size)
-        assertEquals("hello world", cues[0].englishText)
-        assertEquals("welcome back", cues[1].englishText)
+        assertEquals("Hello world.", cues[0].englishText)
+        assertEquals("Welcome back.", cues[1].englishText)
         assertTrue(cues[0].endMs <= cues[1].startMs)
 
         val translated = listOf(
@@ -31,6 +32,44 @@ class SrtFormatterTest {
         assertTrue(srt.contains("00:00:00,000 -->"))
         assertTrue(srt.contains("سلام دنیا"))
         assertTrue(srt.contains("خوش برگشتی"))
+    }
+
+    @Test
+    fun englishNormalizer_cleansContractionsAndGroupsIncompleteClauses() {
+        val cleaned = EnglishTextNormalizer.cleanAsrEnglishText(
+            raw = "uh i m gonna show you how it works",
+            addTerminalPunctuation = true,
+        )
+        assertEquals("I'm going to show you how it works.", cleaned)
+
+        val cues = listOf(
+            SubtitleCue("1", 1, 0L, 2_000L, "I'm going to show you", ""),
+            SubtitleCue("2", 2, 2_120L, 4_200L, "how to fix this problem.", ""),
+            SubtitleCue("3", 3, 5_400L, 7_000L, "How does it work?", ""),
+        )
+        val groups = EnglishTextNormalizer.groupCuesIntoSentences(cues)
+        assertEquals(2, groups.size)
+        assertEquals(2, groups[0].cues.size)
+        assertEquals("I'm going to show you how to fix this problem.", groups[0].normalizedEnglishSentence)
+        assertEquals(1, groups[1].cues.size)
+        assertEquals("How does it work?", groups[1].normalizedEnglishSentence)
+    }
+
+    @Test
+    fun persianClauseSplitter_distributesTranslationWithoutEmptyFragments() {
+        val cues = listOf(
+            SubtitleCue("1", 1, 0L, 2_000L, "First I open the settings menu", ""),
+            SubtitleCue("2", 2, 2_100L, 4_200L, "and then I save the video file", ""),
+        )
+        val parts = EnglishTextNormalizer.splitTranslatedPersianAcrossCues(
+            persianSentence = "ابتدا منوی تنظیمات را باز مي كنم و سپس فایل ویدئو را ذخیره می کنم.",
+            cues = cues,
+        )
+        assertEquals(2, parts.size)
+        assertTrue(parts[0].isNotBlank())
+        assertTrue(parts[1].isNotBlank())
+        assertTrue(parts.joinToString(" ").contains("می\u200Cکنم"))
+        assertTrue(parts.joinToString(" ").contains("کنم"))
     }
 
     @Test

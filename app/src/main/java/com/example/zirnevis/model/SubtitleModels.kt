@@ -76,6 +76,20 @@ sealed interface ExportUiState {
     data class Error(val message: String) : ExportUiState
 }
 
+sealed interface OfflinePackState {
+    data object Unknown : OfflinePackState
+    data object NotDownloaded : OfflinePackState
+    data object Downloading : OfflinePackState
+    data object Ready : OfflinePackState
+    data class Error(val message: String) : OfflinePackState
+}
+
+sealed interface RetranslateUiState {
+    data object Idle : RetranslateUiState
+    data class Translating(val progressPercent: Int) : RetranslateUiState
+    data class Error(val message: String) : RetranslateUiState
+}
+
 data class VideoMetadataInfo(
     val uriString: String,
     val title: String,
@@ -90,4 +104,5 @@ data class WordTimestamp(
     val word: String,
     val startMs: Long,
     val endMs: Long,
+    val isUtteranceEnd: Boolean = false,
 )

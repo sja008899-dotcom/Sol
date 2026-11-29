@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ui.theme.StudioAmber
 import com.example.zirnevis.media.VoskEnModelState
+import com.example.zirnevis.model.OfflinePackState
 import com.example.zirnevis.model.TranslationMode
 import java.util.Locale
 
@@ -55,6 +56,7 @@ import java.util.Locale
 fun SettingsScreen(viewModel: StudioViewModel) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val voskState by viewModel.voskModelState.collectAsStateWithLifecycle()
+    val offlinePackState by viewModel.offlinePackState.collectAsStateWithLifecycle()
     val health by viewModel.deviceHealth.collectAsStateWithLifecycle()
     val style = prefs.styleConfig
 
@@ -119,6 +121,54 @@ fun SettingsScreen(viewModel: StudioViewModel) {
                             onClick = { viewModel.setTranslationMode(TranslationMode.OFFLINE_ML_KIT) },
                             tag = "mode_mlkit_option",
                         )
+
+                        when (val pack = offlinePackState) {
+                            OfflinePackState.Ready -> {
+                                Text(
+                                    text = stringResource(R.string.offline_pack_ready),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                )
+                            }
+
+                            OfflinePackState.Downloading -> {
+                                Text(
+                                    text = stringResource(R.string.offline_pack_downloading),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+
+                            is OfflinePackState.Error -> {
+                                Text(
+                                    text = pack.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                OutlinedButton(
+                                    onClick = { viewModel.downloadOfflinePersianPack() },
+                                    modifier = Modifier.testTag("download_offline_pack_button"),
+                                ) {
+                                    Text(stringResource(R.string.offline_pack_download_btn))
+                                }
+                            }
+
+                            OfflinePackState.NotDownloaded -> {
+                                Text(
+                                    text = stringResource(R.string.offline_pack_missing),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedButton(
+                                    onClick = { viewModel.downloadOfflinePersianPack() },
+                                    modifier = Modifier.testTag("download_offline_pack_button"),
+                                ) {
+                                    Text(stringResource(R.string.offline_pack_download_btn))
+                                }
+                            }
+
+                            OfflinePackState.Unknown -> Unit
+                        }
                     }
                 }
             }

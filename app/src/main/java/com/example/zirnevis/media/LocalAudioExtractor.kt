@@ -6,30 +6,37 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 
 /**
- * Decodes ONLY the audio track from a local gallery video Uri directly into
- * 16kHz Mono 16-bit PCM chunks on-device. Zero video frames are read or buffered,
- * and memory stays bounded (< 1 MB) even for 10+ minute videos on Samsung Galaxy A12.
+ * High-speed, zero-allocation MediaCodec audio decoder that extracts ONLY the audio
+ * track from a local gallery video Uri into a 16kHz Mono 16-bit PCM file on-device.
+ * Decoupling extraction from ASR eliminates MediaCodec stalls and enables multi-core
+ * parallel transcription with bounded (< 2 MB) RAM on Samsung Galaxy A12.
  */
 object LocalAudioExtractor {
 
-    private const val TARGET_SAMPLE_RATE = 16_000
-    private const val DECODE_TIMEOUT_US = 10_000L
-    private const val CHUNK_SHORTS = 2_048
+    const val TARGET_SAMPLE_RATE = 16_000
+    private const val OUTPUT_TIMEOUT_US = 2_000L
+    private const val FILE_BUFFER_BYTES = 65_536
 
-    suspend fun extract16kMonoPcm(
+    suspend fun extract16kMonoPcmToFile(
         context: Context,
         videoUri: Uri,
         totalDurationMs: Long,
-        onPcmChunk: (pcmBytes: ByteArray, validBytes: Int, progressFraction: Float) -> Unit,
-    ) {
+        outputFile: File,
+        onProgress: (Float) -> Unit,
+    ): Long {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
+        var totalSamplesWritten = 0L
+
         try {
             extractor.setDataSource(context, videoUri, null)
             var audioTrackIndex = -1
@@ -70,90 +77,98 @@ object LocalAudioExtractor {
             codec.configure(audioFormat, null, null, 0)
             codec.start()
 
-            val bufferInfo = MediaCodec.BufferInfo()
-            var inputDone = false
-            var outputDone = false
-            val resampler = StreamingLinearResampler(
-                targetSampleRate = TARGET_SAMPLE_RATE,
-                chunkShorts = CHUNK_SHORTS,
-                onChunk = { chunkShorts, count, ptsUs ->
-                    val bytes = ByteArray(count * 2)
-                    ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                        .put(chunkShorts, 0, count)
-                    val progress = if (totalDurationMs > 0L) {
-                        ((ptsUs / 1_000f) / totalDurationMs.toFloat()).coerceIn(0f, 1f)
-                    } else {
-                        0.5f
-                    }
-                    onPcmChunk(bytes, bytes.size, progress)
-                },
-            )
+            BufferedOutputStream(FileOutputStream(outputFile), FILE_BUFFER_BYTES).use { outStream ->
+                val resampler = StreamingAntiAliasedResampler(
+                    targetSampleRate = TARGET_SAMPLE_RATE,
+                    outStream = outStream,
+                )
+                val bufferInfo = MediaCodec.BufferInfo()
+                var inputDone = false
+                var outputDone = false
+                var lastPtsUs = 0L
+                var lastReported = -1f
 
-            var lastPtsUs = 0L
-            while (!outputDone) {
-                coroutineContext.ensureActive()
+                while (!outputDone) {
+                    coroutineContext.ensureActive()
+                    var madeProgress = false
 
-                if (!inputDone) {
-                    val inIndex = codec.dequeueInputBuffer(DECODE_TIMEOUT_US)
-                    if (inIndex >= 0) {
-                        val inputBuffer = codec.getInputBuffer(inIndex)
-                        if (inputBuffer != null) {
-                            val sampleSize = extractor.readSampleData(inputBuffer, 0)
-                            if (sampleSize < 0) {
-                                codec.queueInputBuffer(
-                                    inIndex,
-                                    0,
-                                    0,
-                                    0L,
-                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM,
-                                )
-                                inputDone = true
-                            } else {
-                                val ptsUs = extractor.sampleTime.coerceAtLeast(0L)
-                                codec.queueInputBuffer(inIndex, 0, sampleSize, ptsUs, 0)
-                                extractor.advance()
-                            }
-                        }
-                    }
-                }
-
-                val outIndex = codec.dequeueOutputBuffer(bufferInfo, DECODE_TIMEOUT_US)
-                when {
-                    outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        val outFmt = codec.outputFormat
-                        if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                            sourceSampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                        }
-                        if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                            sourceChannels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
-                        }
-                        if (outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
-                            pcmEncoding = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
-                        }
-                    }
-
-                    outIndex >= 0 -> {
-                        val outBuffer = codec.getOutputBuffer(outIndex)
-                        if (outBuffer != null && bufferInfo.size > 0) {
-                            outBuffer.position(bufferInfo.offset)
-                            outBuffer.limit(bufferInfo.offset + bufferInfo.size)
-                            lastPtsUs = bufferInfo.presentationTimeUs.coerceAtLeast(lastPtsUs)
-                            resampler.pushEncodedBuffer(
-                                buffer = outBuffer,
-                                sourceSampleRate = sourceSampleRate,
-                                channels = sourceChannels,
-                                pcmEncoding = pcmEncoding,
-                                ptsUs = lastPtsUs,
+                    // Feed all immediately available input buffers without sleeping
+                    while (!inputDone) {
+                        val inIndex = codec.dequeueInputBuffer(0L)
+                        if (inIndex < 0) break
+                        madeProgress = true
+                        val inputBuffer = codec.getInputBuffer(inIndex) ?: break
+                        val sampleSize = extractor.readSampleData(inputBuffer, 0)
+                        if (sampleSize < 0) {
+                            codec.queueInputBuffer(
+                                inIndex,
+                                0,
+                                0,
+                                0L,
+                                MediaCodec.BUFFER_FLAG_END_OF_STREAM,
                             )
+                            inputDone = true
+                        } else {
+                            val ptsUs = extractor.sampleTime.coerceAtLeast(0L)
+                            codec.queueInputBuffer(inIndex, 0, sampleSize, ptsUs, 0)
+                            extractor.advance()
                         }
-                        codec.releaseOutputBuffer(outIndex, false)
-                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            outputDone = true
+                    }
+
+                    // Drain all ready output buffers; only wait briefly if nothing happened
+                    var waitUs = if (madeProgress) 0L else OUTPUT_TIMEOUT_US
+                    while (!outputDone) {
+                        val outIndex = codec.dequeueOutputBuffer(bufferInfo, waitUs)
+                        waitUs = 0L
+                        when {
+                            outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                                val outFmt = codec.outputFormat
+                                if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                                    sourceSampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                                }
+                                if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                                    sourceChannels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                                }
+                                if (outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                                    pcmEncoding = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                                }
+                            }
+
+                            outIndex >= 0 -> {
+                                val outBuffer = codec.getOutputBuffer(outIndex)
+                                if (outBuffer != null && bufferInfo.size > 0) {
+                                    outBuffer.position(bufferInfo.offset)
+                                    outBuffer.limit(bufferInfo.offset + bufferInfo.size)
+                                    lastPtsUs = bufferInfo.presentationTimeUs.coerceAtLeast(lastPtsUs)
+                                    resampler.pushEncodedBuffer(
+                                        buffer = outBuffer,
+                                        sourceSampleRate = sourceSampleRate,
+                                        channels = sourceChannels,
+                                        pcmEncoding = pcmEncoding,
+                                    )
+                                    if (totalDurationMs > 0L) {
+                                        val frac = ((lastPtsUs / 1_000f) / totalDurationMs.toFloat()).coerceIn(0f, 1f)
+                                        if (frac - lastReported >= 0.04f) {
+                                            lastReported = frac
+                                            onProgress(frac)
+                                        }
+                                    }
+                                }
+                                codec.releaseOutputBuffer(outIndex, false)
+                                if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                    outputDone = true
+                                }
+                            }
+
+                            else -> break
                         }
                     }
                 }
+                resampler.flush()
+                totalSamplesWritten = resampler.samplesWritten
             }
-            resampler.flush(lastPtsUs)
+            onProgress(1f)
+            return totalSamplesWritten
         } finally {
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
@@ -161,98 +176,142 @@ object LocalAudioExtractor {
         }
     }
 
-    private class StreamingLinearResampler(
+    private class StreamingAntiAliasedResampler(
         private val targetSampleRate: Int,
-        private val chunkShorts: Int,
-        private val onChunk: (ShortArray, Int, Long) -> Unit,
+        private val outStream: BufferedOutputStream,
     ) {
-        private val outBuf = ShortArray(chunkShorts)
-        private var outPos = 0
+        private var monoScratch = FloatArray(4096)
+        private val byteOutBuf = ByteArray(16_384)
+        private var byteOutPos = 0
+
         private var phase = 0.0
         private var prevMono = 0f
+        private var prevPrevMono = 0f
         private var hasPrev = false
+
+        var samplesWritten: Long = 0L
+            private set
 
         fun pushEncodedBuffer(
             buffer: ByteBuffer,
             sourceSampleRate: Int,
             channels: Int,
             pcmEncoding: Int,
-            ptsUs: Long,
         ) {
             val ordered = buffer.slice().order(ByteOrder.LITTLE_ENDIAN)
-            val step = sourceSampleRate.toDouble() / targetSampleRate.toDouble()
-
-            val monoSamples: FloatArray = when (pcmEncoding) {
+            val frameCount: Int = when (pcmEncoding) {
                 AudioFormat.ENCODING_PCM_FLOAT -> {
                     val floats = ordered.asFloatBuffer()
-                    val frameCount = floats.remaining() / channels
-                    FloatArray(frameCount) { frameIdx ->
+                    val count = floats.remaining() / channels
+                    ensureScratch(count)
+                    for (frameIdx in 0 until count) {
+                        var sum = 0f
+                        val base = frameIdx * channels
+                        for (c in 0 until channels) {
+                            sum += floats.get(base + c).coerceIn(-1f, 1f)
+                        }
+                        monoScratch[frameIdx] = (sum / channels) * 32767f
+                    }
+                    count
+                }
+
+                AudioFormat.ENCODING_PCM_8BIT -> {
+                    val count = ordered.remaining() / channels
+                    ensureScratch(count)
+                    for (frameIdx in 0 until count) {
                         var sum = 0f
                         for (c in 0 until channels) {
-                            sum += floats.get(frameIdx * channels + c).coerceIn(-1f, 1f)
+                            val unsigned = ordered.get().toInt() and 0xFF
+                            sum += (unsigned - 128) * 256f
                         }
-                        (sum / channels) * 32767f
+                        monoScratch[frameIdx] = sum / channels
                     }
+                    count
                 }
 
                 else -> {
                     val shorts = ordered.asShortBuffer()
-                    val frameCount = shorts.remaining() / channels
-                    FloatArray(frameCount) { frameIdx ->
+                    val count = shorts.remaining() / channels
+                    ensureScratch(count)
+                    for (frameIdx in 0 until count) {
                         var sum = 0f
+                        val base = frameIdx * channels
                         for (c in 0 until channels) {
-                            sum += shorts.get(frameIdx * channels + c).toFloat()
+                            sum += shorts.get(base + c).toFloat()
                         }
-                        sum / channels
+                        monoScratch[frameIdx] = sum / channels
                     }
+                    count
                 }
             }
 
-            if (monoSamples.isEmpty()) return
+            if (frameCount <= 0) return
             if (!hasPrev) {
-                prevMono = monoSamples[0]
+                prevMono = monoScratch[0]
+                prevPrevMono = prevMono
                 hasPrev = true
             }
 
             if (sourceSampleRate == targetSampleRate) {
-                for (s in monoSamples) {
-                    emitSample(s.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort(), ptsUs)
+                for (i in 0 until frameCount) {
+                    emitShort(monoScratch[i])
                 }
-                prevMono = monoSamples.last()
+                prevPrevMono = if (frameCount >= 2) monoScratch[frameCount - 2] else prevMono
+                prevMono = monoScratch[frameCount - 1]
                 return
             }
 
-            val total = monoSamples.size
+            val step = sourceSampleRate.toDouble() / targetSampleRate.toDouble()
+            val applyAntiAlias = sourceSampleRate >= 32_000
+
             var idx = phase
-            while (idx < total) {
+            while (idx < frameCount) {
                 val base = idx.toInt()
-                val frac = (idx - base).toFloat()
-                val s0 = if (base == 0) prevMono else monoSamples[base - 1]
-                val s1 = monoSamples[base]
-                val interp = s0 + (s1 - s0) * frac
-                emitSample(
-                    interp.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort(),
-                    ptsUs,
-                )
+                val sample = if (applyAntiAlias) {
+                    val sMinus1 = when {
+                        base == 0 -> prevMono
+                        else -> monoScratch[base - 1]
+                    }
+                    val s0 = monoScratch[base]
+                    val sPlus1 = if (base + 1 < frameCount) monoScratch[base + 1] else s0
+                    0.25f * sMinus1 + 0.5f * s0 + 0.25f * sPlus1
+                } else {
+                    val frac = (idx - base).toFloat()
+                    val s0 = if (base == 0) prevMono else monoScratch[base - 1]
+                    val s1 = monoScratch[base]
+                    s0 + (s1 - s0) * frac
+                }
+                emitShort(sample)
                 idx += step
             }
-            phase = idx - total
-            prevMono = monoSamples.last()
+            phase = idx - frameCount
+            prevPrevMono = if (frameCount >= 2) monoScratch[frameCount - 2] else prevMono
+            prevMono = monoScratch[frameCount - 1]
         }
 
-        private fun emitSample(sample: Short, ptsUs: Long) {
-            outBuf[outPos++] = sample
-            if (outPos >= chunkShorts) {
-                onChunk(outBuf, outPos, ptsUs)
-                outPos = 0
+        private fun ensureScratch(needed: Int) {
+            if (monoScratch.size < needed) {
+                monoScratch = FloatArray(needed.coerceAtLeast(monoScratch.size * 2))
             }
         }
 
-        fun flush(ptsUs: Long) {
-            if (outPos > 0) {
-                onChunk(outBuf, outPos, ptsUs)
-                outPos = 0
+        private fun emitShort(value: Float) {
+            val s = value.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            byteOutBuf[byteOutPos++] = (s and 0xFF).toByte()
+            byteOutBuf[byteOutPos++] = ((s ushr 8) and 0xFF).toByte()
+            samplesWritten++
+            if (byteOutPos >= byteOutBuf.size) {
+                outStream.write(byteOutBuf, 0, byteOutPos)
+                byteOutPos = 0
             }
+        }
+
+        fun flush() {
+            if (byteOutPos > 0) {
+                outStream.write(byteOutBuf, 0, byteOutPos)
+                byteOutPos = 0
+            }
+            outStream.flush()
         }
     }
 }

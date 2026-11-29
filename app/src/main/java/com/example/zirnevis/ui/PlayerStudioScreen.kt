@@ -85,8 +85,10 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.ui.theme.StudioAmber
 import com.example.zirnevis.model.ExportUiState
+import com.example.zirnevis.model.RetranslateUiState
 import com.example.zirnevis.model.SrtFormatter
 import com.example.zirnevis.model.SubtitleCue
+import com.example.zirnevis.model.TranslationMode
 import kotlinx.coroutines.delay
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -101,6 +103,7 @@ fun PlayerStudioScreen(
     val projects by viewModel.projects.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val exportState by viewModel.exportState.collectAsStateWithLifecycle()
+    val retranslateState by viewModel.retranslateState.collectAsStateWithLifecycle()
 
     val project = remember(projects, projectId) {
         projects.firstOrNull { it.id == projectId }
@@ -332,6 +335,88 @@ fun PlayerStudioScreen(
                         .height(48.dp)
                         .testTag("toggle_dual_lang_chip"),
                 )
+            }
+
+            // Quick Re-translate Row (Online Gemini vs Offline Sentence-Context ML Kit)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { viewModel.retranslateProject(project.id, TranslationMode.GEMINI_TEXT_ONLY) },
+                    enabled = retranslateState !is RetranslateUiState.Translating,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("retranslate_online_button"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.retranslate_online_btn),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = { viewModel.retranslateProject(project.id, TranslationMode.OFFLINE_ML_KIT) },
+                    enabled = retranslateState !is RetranslateUiState.Translating,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("retranslate_offline_button"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.retranslate_offline_btn),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+
+            when (val rt = retranslateState) {
+                is RetranslateUiState.Translating -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = stringResource(R.string.retranslate_progress_fmt, rt.progressPercent),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        LinearProgressIndicator(
+                            progress = { rt.progressPercent / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                is RetranslateUiState.Error -> {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = rt.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { viewModel.resetRetranslateState() }) {
+                                Text("بستن")
+                            }
+                        }
+                    }
+                }
+
+                RetranslateUiState.Idle -> Unit
             }
 
             // Timing offset controls
