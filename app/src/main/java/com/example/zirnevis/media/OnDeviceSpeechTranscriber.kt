@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import com.example.zirnevis.model.SrtFormatter
 import com.example.zirnevis.model.SubtitleCue
+import com.example.zirnevis.model.VoskModelProfile
 import com.example.zirnevis.model.WordTimestamp
 import java.io.File
 import java.io.RandomAccessFile
@@ -232,7 +233,7 @@ class OnDeviceSpeechTranscriber(
             1.0f
         }
 
-        val activeThreshold = (p92Level * 0.05f).coerceIn(30f, 140f)
+        val activeThreshold = (p92Level * 0.025f).coerceIn(18f, 65f)
         val activeFlags = BooleanArray(numWindows) { idx -> windowMeans[idx] >= activeThreshold }
 
         // Pad active speech windows (300ms pre, 400ms post)
@@ -367,6 +368,9 @@ class OnDeviceSpeechTranscriber(
         am?.getMemoryInfo(memInfo)
         val availMb = memInfo.availMem / (1024L * 1024L)
 
+        if (modelManager.activeProfile == VoskModelProfile.ACCURATE_LGRAPH) {
+            return if (cores >= 4 && (availMb == 0L || availMb >= 950L)) 2 else 1
+        }
         return when {
             cores >= 6 && (availMb == 0L || availMb >= 850L) -> 4
             cores >= 4 && (availMb == 0L || availMb >= 500L) -> 3
@@ -408,7 +412,7 @@ class OnDeviceSpeechTranscriber(
         private const val CHUNK_SHORTS = 16_384 // ~1.024s per JNI call
         private const val WINDOW_SAMPLES = 800 // 50ms VAD window at 16kHz
         private const val PRE_PAD_WINDOWS = 6 // 300ms
-        private const val POST_PAD_WINDOWS = 8 // 400ms
+        private const val POST_PAD_WINDOWS = 10 // 500ms
         private const val MAX_BRIDGE_WINDOWS = 24 // 1.2s
         private const val QUIET_SEARCH_RADIUS_WINDOWS = 80 // +/- 4 seconds
     }

@@ -165,9 +165,29 @@ object EnglishTextNormalizer {
         val current = mutableListOf<SubtitleCue>()
         var currentLen = 0
 
+        fun lowercaseContinuationStart(piece: String): String {
+            if (piece.isEmpty()) return piece
+            if (piece == "I" || piece.startsWith("I'")) return piece
+            val firstWord = piece.substringBefore(' ').trimEnd('.', '?', '!', ',')
+            if (firstWord.length >= 2 && firstWord.all { it.isUpperCase() }) return piece
+            return if (piece.length >= 2 && piece[0].isUpperCase() && piece[1].isLowerCase()) {
+                piece[0].lowercaseChar() + piece.substring(1)
+            } else {
+                piece
+            }
+        }
+
         fun flush() {
             if (current.isEmpty()) return
-            val joined = current.joinToString(" ") { it.englishText.trim() }
+            val joined = buildString {
+                current.forEachIndexed { idx, item ->
+                    val piece = item.englishText.trim()
+                    if (piece.isNotEmpty()) {
+                        if (isNotEmpty()) append(' ')
+                        append(if (idx == 0) piece else lowercaseContinuationStart(piece))
+                    }
+                }
+            }
             groups.add(
                 SentenceCueGroup(
                     cues = current.toList(),

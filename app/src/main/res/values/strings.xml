@@ -20,10 +20,14 @@
     <!-- Speech Model Setup -->
     <string name="model_card_title">موتور تشخیص گفتار انگلیسی (آفلاین)</string>
     <string name="model_ready">آماده روی گوشی (انگلیسی آفلاین)</string>
-    <string name="model_missing">برای تبدیل صدای انگلیسی ویدئو به متن داخل گوشی، یک‌بار مدل آفلاین را دریافت کنید (~۴۰ مگابایت).</string>
+    <string name="model_missing">برای تبدیل صدای انگلیسی ویدئو به متن داخل گوشی، یک‌بار مدل آفلاین انتخاب‌شده را دریافت کنید.</string>
     <string name="model_download_btn">دانلود مدل گفتار آفلاین</string>
     <string name="model_downloading_fmt">در حال دانلود و آماده‌سازی مدل… %1$d٪</string>
-    <string name="model_delete_btn">حذف مدل از حافظه</string>
+    <string name="model_delete_btn">حذف مدل‌ها از حافظه</string>
+    <string name="speech_profile_fast_title">مدل سبک و سریع (~۴۰ مگابایت)</string>
+    <string name="speech_profile_fast_sub">سرعت بالا و مصرف رم کم؛ مناسب گفتگوهای واضح</string>
+    <string name="speech_profile_accurate_title">مدل دقیق مکالمات (~۱۲۸ مگابایت — پیشنهادی)</string>
+    <string name="speech_profile_accurate_sub">تشخیص بسیار دقیق‌تر گفتار سریع، احساسی و محاوره‌ای در فیلم‌ها (سازگار با سامسونگ A12)</string>
 
     <!-- Processing Pipeline -->
     <string name="processing_title">در حال ساخت زیرنویس فارسی…</string>

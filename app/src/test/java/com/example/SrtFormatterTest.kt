@@ -72,7 +72,7 @@ class SrtFormatterTest {
 
         val groups = EnglishTextNormalizer.groupCuesIntoSentences(cues)
         assertEquals(1, groups.size)
-        assertEquals("We want to Explain this clearly.", groups[0].normalizedEnglishSentence)
+        assertEquals("We want to explain this clearly.", groups[0].normalizedEnglishSentence)
     }
 
     @Test

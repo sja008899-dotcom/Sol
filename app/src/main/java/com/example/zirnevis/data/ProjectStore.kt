@@ -12,6 +12,7 @@ import com.example.zirnevis.model.AppPreferencesState
 import com.example.zirnevis.model.SubtitleProject
 import com.example.zirnevis.model.SubtitleStyleConfig
 import com.example.zirnevis.model.TranslationMode
+import com.example.zirnevis.model.VoskModelProfile
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +43,7 @@ class ProjectStore(private val context: Context) {
     private object Keys {
         val DARK_THEME = booleanPreferencesKey("dark_theme")
         val TRANSLATION_MODE = stringPreferencesKey("translation_mode")
+        val SPEECH_MODEL_PROFILE = stringPreferencesKey("speech_model_profile")
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
         val BG_ALPHA = floatPreferencesKey("bg_alpha")
         val SHOW_ENGLISH = booleanPreferencesKey("show_english")
@@ -52,9 +54,13 @@ class ProjectStore(private val context: Context) {
         val modeName = prefs[Keys.TRANSLATION_MODE]
         val mode = TranslationMode.entries.firstOrNull { it.name == modeName }
             ?: TranslationMode.GEMINI_TEXT_ONLY
+        val profileName = prefs[Keys.SPEECH_MODEL_PROFILE]
+        val speechProfile = VoskModelProfile.entries.firstOrNull { it.name == profileName }
+            ?: VoskModelProfile.FAST_SMALL
         AppPreferencesState(
             darkTheme = prefs[Keys.DARK_THEME] ?: true,
             translationMode = mode,
+            speechModelProfile = speechProfile,
             styleConfig = SubtitleStyleConfig(
                 fontSizeSp = prefs[Keys.FONT_SIZE_SP] ?: 18f,
                 backgroundAlpha = prefs[Keys.BG_ALPHA] ?: 0.72f,
@@ -72,6 +78,10 @@ class ProjectStore(private val context: Context) {
 
     suspend fun setTranslationMode(mode: TranslationMode) {
         context.dataStore.edit { it[Keys.TRANSLATION_MODE] = mode.name }
+    }
+
+    suspend fun setSpeechModelProfile(profile: VoskModelProfile) {
+        context.dataStore.edit { it[Keys.SPEECH_MODEL_PROFILE] = profile.name }
     }
 
     suspend fun updateStyleConfig(style: SubtitleStyleConfig) {

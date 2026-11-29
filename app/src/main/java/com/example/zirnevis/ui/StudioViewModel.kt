@@ -19,6 +19,7 @@ import com.example.zirnevis.model.RetranslateUiState
 import com.example.zirnevis.model.SubtitleProject
 import com.example.zirnevis.model.SubtitleStyleConfig
 import com.example.zirnevis.model.TranslationMode
+import com.example.zirnevis.model.VoskModelProfile
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -73,6 +74,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         viewModelScope.launch {
+            val prefs = projectStore.getPreferencesSnapshot()
+            voskModelManager.setActiveProfile(prefs.speechModelProfile)
             projectStore.loadProjects()
             refreshOfflinePackStatus()
         }
@@ -108,7 +111,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun downloadVoskEnglishModel() {
         viewModelScope.launch {
-            voskModelManager.downloadEnglishModel()
+            val profile = projectStore.getPreferencesSnapshot().speechModelProfile
+            voskModelManager.downloadEnglishModel(profile)
+        }
+    }
+
+    fun setSpeechModelProfile(profile: VoskModelProfile) {
+        viewModelScope.launch {
+            projectStore.setSpeechModelProfile(profile)
+            voskModelManager.setActiveProfile(profile)
         }
     }
 
@@ -157,15 +168,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     throw IllegalStateException("این ویدئو صدای قابل تشخیص ندارد.")
                 }
 
+                val prefs = projectStore.getPreferencesSnapshot()
+                voskModelManager.setActiveProfile(prefs.speechModelProfile)
+
                 if (!voskModelManager.isModelInstalled()) {
+                    val sizeLabel = if (prefs.speechModelProfile == VoskModelProfile.ACCURATE_LGRAPH) {
+                        "~۱۲۸ مگابایت"
+                    } else {
+                        "~۴۰ مگابایت"
+                    }
                     _processing.value = ProcessingProgress(
                         stage = ProcessingStage.INSPECTING_VIDEO,
                         progressFraction = 0.05f,
-                        statusMessage = "در حال دریافت مدل گفتار انگلیسی آفلاین (~۴۰ مگابایت) برای پردازش روی گوشی…",
+                        statusMessage = "در حال دریافت مدل گفتار انگلیسی آفلاین ($sizeLabel) برای پردازش روی گوشی…",
                         videoTitle = meta.title,
                         videoSizeBytes = meta.fileSizeBytes,
                     )
-                    voskModelManager.downloadEnglishModel().getOrThrow()
+                    voskModelManager.downloadEnglishModel(prefs.speechModelProfile).getOrThrow()
                 }
 
                 _processing.value = ProcessingProgress(
@@ -199,7 +218,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     throw IllegalStateException("گفتار انگلیسی واضحی در این ویدئو شناسایی نشد.")
                 }
 
-                val prefs = projectStore.getPreferencesSnapshot()
                 _processing.value = _processing.value.copy(
                     stage = ProcessingStage.TRANSLATING_TEXT,
                     progressFraction = 0.72f,

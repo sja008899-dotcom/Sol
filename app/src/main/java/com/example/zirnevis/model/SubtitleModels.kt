@@ -9,6 +9,24 @@ enum class TranslationMode {
 }
 
 @Serializable
+enum class VoskModelProfile(
+    val folderName: String,
+    val downloadUrl: String,
+    val expectedZipBytes: Long,
+) {
+    FAST_SMALL(
+        folderName = "vosk-en-small",
+        downloadUrl = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
+        expectedZipBytes = 41_200_000L,
+    ),
+    ACCURATE_LGRAPH(
+        folderName = "vosk-en-lgraph",
+        downloadUrl = "https://alphacephei.com/vosk/models/vosk-model-en-us-0.22-lgraph.zip",
+        expectedZipBytes = 134_000_000L,
+    ),
+}
+
+@Serializable
 data class SubtitleCue(
     val id: String,
     val index: Int,
@@ -45,6 +63,7 @@ data class SubtitleStyleConfig(
 data class AppPreferencesState(
     val darkTheme: Boolean = true,
     val translationMode: TranslationMode = TranslationMode.GEMINI_TEXT_ONLY,
+    val speechModelProfile: VoskModelProfile = VoskModelProfile.FAST_SMALL,
     val styleConfig: SubtitleStyleConfig = SubtitleStyleConfig(),
 )
 

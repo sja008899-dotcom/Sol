@@ -182,7 +182,7 @@ class SubtitleTranslator(private val context: Context) {
                         val prompt = buildString {
                             append("You are an expert English-to-Persian (Farsi) subtitle translator.\n")
                             append("The English lines come from on-device speech recognition and may lack punctuation or contain minor phonetic typos across neighboring cues.\n")
-                            append("Read neighboring cues together to understand the complete sentence, silently fix minor speech-recognition errors, and translate each cue into natural, fluent, conversational Persian suitable for mobile video subtitles (with proper Persian ی/ک and half-space نیم‌فاصله).\n")
+                            append("Read neighboring cues together to understand the complete sentence, silently fix minor speech-recognition errors, and translate each cue faithfully into natural, fluent, conversational Persian suitable for mobile video subtitles (with proper Persian ی/ک and half-space نیم‌فاصله) without omitting or softening romantic, adult, or colloquial phrasing.\n")
                             append("Keep every index exact and never omit items. Return valid JSON matching the schema.\n")
                             append("Input cues JSON:\n")
                             append(inputArray.toString())
@@ -258,14 +258,37 @@ class SubtitleTranslator(private val context: Context) {
             // Reconstruct complete sentences across split cues so ML Kit translates
             // with full grammatical context instead of broken sentence fragments.
             val sentenceGroups = EnglishTextNormalizer.groupCuesIntoSentences(cues)
+            val intimateContextFlags = OfflineTranslationRefiner.computeGroupIntimateContext(sentenceGroups)
             val translatedByCueId = HashMap<String, String>(cues.size)
+            val phraseCache = HashMap<String, String>(sentenceGroups.size)
 
             sentenceGroups.forEachIndexed { groupIdx, group ->
-                val fullPersian = suspendCancellableCoroutine<String> { cont ->
-                    translator.translate(group.normalizedEnglishSentence)
-                        .addOnSuccessListener { result -> if (cont.isActive) cont.resume(result) }
-                        .addOnFailureListener { ex -> if (cont.isActive) cont.resumeWithException(ex) }
+                val hasIntimateContext = intimateContextFlags[groupIdx]
+                val directMatch = OfflineTranslationRefiner.tryDirectUncensoredTranslation(
+                    englishSentence = group.normalizedEnglishSentence,
+                    hasIntimateContext = hasIntimateContext,
+                )
+
+                val fullPersian = if (directMatch != null) {
+                    directMatch
+                } else {
+                    val prepared = OfflineTranslationRefiner.prepareForMlKit(
+                        englishSentence = group.normalizedEnglishSentence,
+                        hasIntimateContext = hasIntimateContext,
+                    )
+                    val cacheKey = "${hasIntimateContext}_${prepared.rewrittenEnglish}"
+                    val rawTranslated = phraseCache[cacheKey] ?: suspendCancellableCoroutine<String> { cont ->
+                        translator.translate(prepared.rewrittenEnglish)
+                            .addOnSuccessListener { result -> if (cont.isActive) cont.resume(result) }
+                            .addOnFailureListener { ex -> if (cont.isActive) cont.resumeWithException(ex) }
+                    }.also { phraseCache[cacheKey] = it }
+
+                    OfflineTranslationRefiner.repairMlKitPersian(
+                        rawPersian = rawTranslated,
+                        flags = prepared.flags,
+                    )
                 }
+
                 val perCuePersian = EnglishTextNormalizer.splitTranslatedPersianAcrossCues(
                     persianSentence = fullPersian,
                     cues = group.cues,

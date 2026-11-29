@@ -2,6 +2,7 @@ package com.example.zirnevis.media
 
 import android.content.Context
 import android.util.Log
+import com.example.zirnevis.model.VoskModelProfile
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -18,10 +19,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 sealed interface VoskEnModelState {
-    data object NotInstalled : VoskEnModelState
-    data class Downloading(val progressPercent: Int) : VoskEnModelState
-    data class Ready(val sizeMb: Int) : VoskEnModelState
-    data class Error(val message: String) : VoskEnModelState
+    data class NotInstalled(val profile: VoskModelProfile) : VoskEnModelState
+    data class Downloading(val progressPercent: Int, val profile: VoskModelProfile) : VoskEnModelState
+    data class Ready(val sizeMb: Int, val profile: VoskModelProfile) : VoskEnModelState
+    data class Error(val message: String, val profile: VoskModelProfile) : VoskEnModelState
 }
 
 class VoskModelManager(private val context: Context) {
@@ -30,50 +31,73 @@ class VoskModelManager(private val context: Context) {
         File(context.filesDir, "models").apply { mkdirs() }
     }
 
-    val modelDir: File by lazy { File(modelsRoot, MODEL_FOLDER_NAME) }
+    @Volatile
+    var activeProfile: VoskModelProfile = VoskModelProfile.FAST_SMALL
+        private set
 
-    private val _state = MutableStateFlow<VoskEnModelState>(VoskEnModelState.NotInstalled)
+    val modelDir: File
+        get() = dirFor(activeProfile)
+
+    private val _state = MutableStateFlow<VoskEnModelState>(VoskEnModelState.NotInstalled(activeProfile))
     val state: StateFlow<VoskEnModelState> = _state.asStateFlow()
 
     init {
         refreshStatus()
     }
 
-    fun refreshStatus() {
-        _state.value = if (isModelInstalled()) {
-            VoskEnModelState.Ready(sizeMb = directorySizeMb(modelDir))
-        } else {
-            VoskEnModelState.NotInstalled
+    fun dirFor(profile: VoskModelProfile): File = File(modelsRoot, profile.folderName)
+
+    fun setActiveProfile(profile: VoskModelProfile) {
+        if (activeProfile != profile) {
+            activeProfile = profile
+            refreshStatus()
         }
     }
 
-    fun isModelInstalled(): Boolean {
-        if (!modelDir.exists() || !modelDir.isDirectory) return false
-        val amDir = File(modelDir, "am")
-        val confDir = File(modelDir, "conf")
+    fun refreshStatus() {
+        val profile = activeProfile
+        val dir = dirFor(profile)
+        _state.value = if (isProfileInstalled(profile)) {
+            VoskEnModelState.Ready(sizeMb = directorySizeMb(dir), profile = profile)
+        } else {
+            VoskEnModelState.NotInstalled(profile = profile)
+        }
+    }
+
+    fun isModelInstalled(): Boolean = isProfileInstalled(activeProfile)
+
+    fun isProfileInstalled(profile: VoskModelProfile): Boolean {
+        val dir = dirFor(profile)
+        if (!dir.exists() || !dir.isDirectory) return false
+        val amDir = File(dir, "am")
+        val confDir = File(dir, "conf")
         return amDir.isDirectory && confDir.isDirectory
     }
 
-    suspend fun downloadEnglishModel(): Result<Unit> = withContext(Dispatchers.IO) {
-        if (isModelInstalled()) {
+    suspend fun downloadEnglishModel(
+        profile: VoskModelProfile = activeProfile,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        activeProfile = profile
+        if (isProfileInstalled(profile)) {
             refreshStatus()
             return@withContext Result.success(Unit)
         }
 
-        val zipFile = File(modelsRoot, "$MODEL_FOLDER_NAME.zip.tmp")
-        val extractTmp = File(modelsRoot, "${MODEL_FOLDER_NAME}_tmp")
+        val targetDir = dirFor(profile)
+        val zipFile = File(modelsRoot, "${profile.folderName}.zip.tmp")
+        val extractTmp = File(modelsRoot, "${profile.folderName}_tmp")
         var connection: HttpURLConnection? = null
 
         try {
-            _state.value = VoskEnModelState.Downloading(0)
+            _state.value = VoskEnModelState.Downloading(0, profile)
             zipFile.delete()
             extractTmp.deleteRecursively()
             extractTmp.mkdirs()
 
-            val url = URL(VOSK_EN_SMALL_URL)
+            val url = URL(profile.downloadUrl)
             connection = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
-                readTimeout = 30_000
+                readTimeout = 45_000
                 instanceFollowRedirects = true
                 requestMethod = "GET"
             }
@@ -82,7 +106,7 @@ class VoskModelManager(private val context: Context) {
                 throw IllegalStateException("خطای سرور در دانلود مدل گفتار (کد ${connection.responseCode})")
             }
 
-            val totalBytes = connection.contentLengthLong.takeIf { it > 0L } ?: EXPECTED_ZIP_BYTES
+            val totalBytes = connection.contentLengthLong.takeIf { it > 0L } ?: profile.expectedZipBytes
             var downloaded = 0L
 
             BufferedInputStream(connection.inputStream, 16 * 1024).use { input ->
@@ -95,7 +119,7 @@ class VoskModelManager(private val context: Context) {
                         output.write(buffer, 0, read)
                         downloaded += read
                         val pct = ((downloaded * 85L) / totalBytes).toInt().coerceIn(1, 85)
-                        _state.value = VoskEnModelState.Downloading(pct)
+                        _state.value = VoskEnModelState.Downloading(pct, profile)
                     }
                 }
             }
@@ -127,19 +151,19 @@ class VoskModelManager(private val context: Context) {
                     entry = zis.nextEntry
                 }
             }
-            _state.value = VoskEnModelState.Downloading(95)
+            _state.value = VoskEnModelState.Downloading(95, profile)
 
             val innerRoot = extractTmp.listFiles()?.firstOrNull { it.isDirectory }
                 ?: throw IllegalStateException("ساختار فایل مدل دانلودشده نامعتبر است.")
 
-            modelDir.deleteRecursively()
-            if (!innerRoot.renameTo(modelDir)) {
-                innerRoot.copyRecursively(modelDir, overwrite = true)
+            targetDir.deleteRecursively()
+            if (!innerRoot.renameTo(targetDir)) {
+                innerRoot.copyRecursively(targetDir, overwrite = true)
             }
             extractTmp.deleteRecursively()
             zipFile.delete()
 
-            if (!isModelInstalled()) {
+            if (!isProfileInstalled(profile)) {
                 throw IllegalStateException("مدل گفتار انگلیسی به‌طور کامل نصب نشد.")
             }
 
@@ -151,11 +175,11 @@ class VoskModelManager(private val context: Context) {
             refreshStatus()
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to download Vosk EN model", e)
+            Log.e(TAG, "Failed to download Vosk EN model ($profile)", e)
             zipFile.delete()
             extractTmp.deleteRecursively()
             val msg = "خطا در دریافت مدل گفتار آفلاین: ${e.localizedMessage ?: "اتصال اینترنت را بررسی کنید"}"
-            _state.value = VoskEnModelState.Error(msg)
+            _state.value = VoskEnModelState.Error(msg, profile)
             Result.failure(IllegalStateException(msg, e))
         } finally {
             connection?.disconnect()
@@ -163,7 +187,9 @@ class VoskModelManager(private val context: Context) {
     }
 
     suspend fun deleteModel() = withContext(Dispatchers.IO) {
-        modelDir.deleteRecursively()
+        VoskModelProfile.entries.forEach { profile ->
+            dirFor(profile).deleteRecursively()
+        }
         refreshStatus()
     }
 
@@ -174,9 +200,5 @@ class VoskModelManager(private val context: Context) {
 
     companion object {
         private const val TAG = "VoskModelManager"
-        private const val MODEL_FOLDER_NAME = "vosk-en-small"
-        private const val VOSK_EN_SMALL_URL =
-            "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
-        private const val EXPECTED_ZIP_BYTES = 41_200_000L
     }
 }

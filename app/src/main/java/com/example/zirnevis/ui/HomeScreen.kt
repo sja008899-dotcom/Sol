@@ -76,6 +76,7 @@ import com.example.zirnevis.model.ProcessingStage
 import com.example.zirnevis.model.SrtFormatter
 import com.example.zirnevis.model.SubtitleProject
 import com.example.zirnevis.model.TranslationMode
+import com.example.zirnevis.model.VoskModelProfile
 
 @Composable
 fun HomeScreen(
@@ -448,8 +449,9 @@ private fun VoskModelStatusCard(
 
             when (state) {
                 is VoskEnModelState.Ready -> {
+                    val profileTag = if (state.profile == VoskModelProfile.ACCURATE_LGRAPH) "نسخه دقیق" else "نسخه سبک"
                     Text(
-                        text = "${stringResource(R.string.model_ready)} • ${state.sizeMb} مگابایت",
+                        text = "${stringResource(R.string.model_ready)} • $profileTag • ${state.sizeMb} مگابایت",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.tertiary,
                     )
@@ -481,9 +483,10 @@ private fun VoskModelStatusCard(
                     }
                 }
 
-                VoskEnModelState.NotInstalled -> {
+                is VoskEnModelState.NotInstalled -> {
+                    val sizeHint = if (state.profile == VoskModelProfile.ACCURATE_LGRAPH) "~۱۲۸ مگابایت" else "~۴۰ مگابایت"
                     Text(
-                        text = stringResource(R.string.model_missing),
+                        text = "${stringResource(R.string.model_missing)} ($sizeHint)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

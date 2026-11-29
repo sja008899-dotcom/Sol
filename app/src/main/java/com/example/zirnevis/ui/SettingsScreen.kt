@@ -50,6 +50,7 @@ import com.example.ui.theme.StudioAmber
 import com.example.zirnevis.media.VoskEnModelState
 import com.example.zirnevis.model.OfflinePackState
 import com.example.zirnevis.model.TranslationMode
+import com.example.zirnevis.model.VoskModelProfile
 import java.util.Locale
 
 @Composable
@@ -278,10 +279,27 @@ fun SettingsScreen(viewModel: StudioViewModel) {
                                 style = MaterialTheme.typography.titleMedium,
                             )
                         }
+                        TranslationModeOptionRow(
+                            selected = prefs.speechModelProfile == VoskModelProfile.ACCURATE_LGRAPH,
+                            title = stringResource(R.string.speech_profile_accurate_title),
+                            subtitle = stringResource(R.string.speech_profile_accurate_sub),
+                            onClick = { viewModel.setSpeechModelProfile(VoskModelProfile.ACCURATE_LGRAPH) },
+                            tag = "speech_profile_accurate_option",
+                        )
+
+                        TranslationModeOptionRow(
+                            selected = prefs.speechModelProfile == VoskModelProfile.FAST_SMALL,
+                            title = stringResource(R.string.speech_profile_fast_title),
+                            subtitle = stringResource(R.string.speech_profile_fast_sub),
+                            onClick = { viewModel.setSpeechModelProfile(VoskModelProfile.FAST_SMALL) },
+                            tag = "speech_profile_fast_option",
+                        )
+
                         when (val s = voskState) {
                             is VoskEnModelState.Ready -> {
+                                val profileTag = if (s.profile == VoskModelProfile.ACCURATE_LGRAPH) "نسخه دقیق" else "نسخه سبک"
                                 Text(
-                                    text = "${stringResource(R.string.model_ready)} • ${s.sizeMb} مگابایت",
+                                    text = "${stringResource(R.string.model_ready)} • $profileTag • ${s.sizeMb} مگابایت",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.tertiary,
                                 )
@@ -300,7 +318,21 @@ fun SettingsScreen(viewModel: StudioViewModel) {
                                 )
                             }
 
-                            else -> {
+                            is VoskEnModelState.Error -> {
+                                Text(
+                                    text = s.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                OutlinedButton(
+                                    onClick = { viewModel.downloadVoskEnglishModel() },
+                                    modifier = Modifier.testTag("settings_download_vosk_button"),
+                                ) {
+                                    Text(stringResource(R.string.model_download_btn))
+                                }
+                            }
+
+                            is VoskEnModelState.NotInstalled -> {
                                 Text(
                                     text = stringResource(R.string.model_missing),
                                     style = MaterialTheme.typography.bodySmall,
