@@ -21,37 +21,36 @@ val SpaceGroteskFontFamily = FontFamily(
     Font(R.font.space_grotesk, FontWeight.Bold),
 )
 
-val SolTypography = Typography(
+val ZirnevisTypography = Typography(
     displaySmall = TextStyle(
-        fontFamily = SpaceGroteskFontFamily,
+        fontFamily = VazirmatnFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 40.sp,
-        letterSpacing = 2.sp,
+        fontSize = 28.sp,
+        lineHeight = 38.sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = VazirmatnFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 34.sp,
+        fontSize = 22.sp,
+        lineHeight = 32.sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = VazirmatnFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
+        fontSize = 19.sp,
         lineHeight = 28.sp,
     ),
     titleLarge = TextStyle(
         fontFamily = VazirmatnFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 26.sp,
+        fontSize = 17.sp,
+        lineHeight = 25.sp,
     ),
     titleMedium = TextStyle(
         fontFamily = VazirmatnFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
+        fontSize = 15.5.sp,
+        lineHeight = 23.sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = VazirmatnFontFamily,

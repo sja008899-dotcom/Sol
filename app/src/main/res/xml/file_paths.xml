@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="exports" path="exports/" />
+    <cache-path name="share_cache" path="share/" />
+    <external-files-path name="ext_movies" path="Movies/" />
+</paths>

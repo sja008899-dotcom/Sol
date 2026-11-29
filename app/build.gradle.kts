@@ -3,7 +3,7 @@ import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesS
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
-  alias(libs.plugins.google.devtools.ksp)
+  alias(libs.plugins.kotlin.serialization)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
   id("jacoco")
@@ -18,13 +18,13 @@ android {
     applicationId = "com.aistudio.solassistant.kpvmqr"
     minSdk = 26
     targetSdk = 36
-    versionCode = 2
-    versionName = "2.0.0"
+    versionCode = 3
+    versionName = "1.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     ndk {
-      abiFilters += listOf("arm64-v8a")
+      abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
     }
   }
 
@@ -94,8 +94,6 @@ android {
   }
 }
 
-// Configure the Secrets Gradle Plugin to use .env and .env.example files
-// to match the convention used in Web projects.
 secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
@@ -103,10 +101,6 @@ secrets {
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
-
-ksp {
-  arg("room.schemaLocation", "$projectDir/schemas")
-}
 
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
@@ -125,17 +119,21 @@ dependencies {
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.profileinstaller)
-  implementation(libs.androidx.room.ktx)
-  implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.vosk.android)
-  implementation(libs.pdfbox.android)
-  implementation(libs.jsoup)
-  implementation(libs.litertlm.android)
-  implementation(libs.onnxruntime.android)
-  implementation(libs.androidx.security.crypto)
+  implementation(libs.androidx.media3.exoplayer)
+  implementation(libs.androidx.media3.ui)
+  implementation(libs.androidx.media3.transformer)
+  implementation(libs.androidx.media3.effect)
+  implementation(libs.androidx.media3.common)
+  implementation(libs.mlkit.translate)
+  implementation(platform(libs.firebase.bom))
+  implementation(libs.firebase.ai)
+  implementation(libs.firebase.appcheck.recaptcha)
+  implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.kotlinx.serialization.json)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
@@ -150,39 +148,10 @@ dependencies {
   androidTestImplementation(libs.androidx.runner)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
-  "ksp"(libs.androidx.room.compiler)
 }
 
 jacoco {
   toolVersion = "0.8.13"
-}
-
-tasks.register<JacocoReport>("jacocoTestReport") {
-  dependsOn("testDebugUnitTest")
-  reports {
-    xml.required.set(true)
-    html.required.set(true)
-  }
-  val fileFilter = listOf(
-    "**/R.class",
-    "**/R$*.class",
-    "**/BuildConfig.*",
-    "**/Manifest*.*",
-    "**/*Test*.*",
-    "android/**/*.*",
-    "**/*_Impl*",
-  )
-  val kotlinDebugTree = fileTree("${layout.buildDirectory.get()}/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes") {
-    exclude(fileFilter)
-  }
-  val javaDebugTree = fileTree("${layout.buildDirectory.get()}/intermediates/javac/debug/compileDebugJavaWithJavac/classes") {
-    exclude(fileFilter)
-  }
-  sourceDirectories.setFrom(files("${project.projectDir}/src/main/java"))
-  classDirectories.setFrom(files(kotlinDebugTree, javaDebugTree))
-  executionData.setFrom(fileTree(layout.buildDirectory) {
-    include("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec", "jacoco/testDebugUnitTest.exec")
-  })
 }
 
 detekt {

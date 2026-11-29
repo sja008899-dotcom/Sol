@@ -1,6 +1,6 @@
 {
-  "name": "Sol",
-  "description": "Sol is an offline-first Persian (fa-IR, RTL) voice and life assistant built with Kotlin and Jetpack Compose, featuring on-device NLU, local Room memory, Jalali calendar/exact alarms, encrypted backups, and optional user-confirmed network downloads.",
+  "name": "زیرنویس‌یار",
+  "description": "اپلیکیشن اندروید بهینه‌شده برای سامسونگ A12 جهت ساخت و چسباندن زیرنویس فارسی روی ویدئوهای ۵ تا ۱۰ دقیقه‌ای گالری، با پردازش ویدئو و صدا کاملاً داخل گوشی بدون ارسال ویدئو به خارج از دستگاه.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

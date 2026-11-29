@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="sol_midnight">#051226</color>
-    <color name="sol_navy_surface">#0B1D3A</color>
-    <color name="sol_cyan">#65E4FF</color>
-    <color name="sol_amber">#FFB84D</color>
+    <color name="studio_midnight">#090E1A</color>
+    <color name="studio_surface">#121A2C</color>
+    <color name="studio_cyan">#38BDF8</color>
+    <color name="studio_amber">#FBBF24</color>
 </resources>

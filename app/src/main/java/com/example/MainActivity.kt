@@ -1,51 +1,35 @@
 package com.example
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.sol.ui.SolAppRoot
-import com.example.sol.ui.SolViewModel
+import com.example.zirnevis.firebase.configureAppCheck
+import com.example.zirnevis.ui.ZirnevisAppRoot
 
 class MainActivity : ComponentActivity() {
-    private val voiceTriggerNonce = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        handleVoiceLaunchIntent(intent)
+
+        // Configure Firebase App Check before Compose UI, ViewModels, or Firebase AI operations.
+        configureAppCheck(this, intent)
+
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
+
         setContent {
-            val solViewModel: SolViewModel = viewModel()
-            SolAppRoot(
-                viewModel = solViewModel,
-                externalVoiceTriggerNonce = voiceTriggerNonce.intValue,
-            )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                ZirnevisAppRoot()
+            }
         }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleVoiceLaunchIntent(intent)
-    }
-
-    private fun handleVoiceLaunchIntent(launchIntent: Intent?) {
-        if (launchIntent?.getBooleanExtra(EXTRA_START_VOICE, false) == true) {
-            launchIntent.removeExtra(EXTRA_START_VOICE)
-            voiceTriggerNonce.intValue += 1
-        }
-    }
-
-    companion object {
-        const val EXTRA_START_VOICE = "com.example.sol.EXTRA_START_VOICE"
     }
 }
