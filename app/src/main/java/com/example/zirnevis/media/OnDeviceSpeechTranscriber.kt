@@ -232,7 +232,7 @@ class OnDeviceSpeechTranscriber(
             1.0f
         }
 
-        val activeThreshold = (p92Level * 0.08f).coerceIn(40f, 220f)
+        val activeThreshold = (p92Level * 0.05f).coerceIn(30f, 140f)
         val activeFlags = BooleanArray(numWindows) { idx -> windowMeans[idx] >= activeThreshold }
 
         // Pad active speech windows (300ms pre, 400ms post)

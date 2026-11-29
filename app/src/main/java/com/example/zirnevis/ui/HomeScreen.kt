@@ -449,7 +449,7 @@ private fun VoskModelStatusCard(
             when (state) {
                 is VoskEnModelState.Ready -> {
                     Text(
-                        text = stringResource(R.string.model_ready) + " (${state.sizeMb} MB)",
+                        text = "${stringResource(R.string.model_ready)} • ${state.sizeMb} مگابایت",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.tertiary,
                     )

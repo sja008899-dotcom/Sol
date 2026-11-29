@@ -19,7 +19,7 @@
 
     <!-- Speech Model Setup -->
     <string name="model_card_title">موتور تشخیص گفتار انگلیسی (آفلاین)</string>
-    <string name="model_ready">آماده روی گوشی (Vosk EN • ~۴۰ مگابایت)</string>
+    <string name="model_ready">آماده روی گوشی (انگلیسی آفلاین)</string>
     <string name="model_missing">برای تبدیل صدای انگلیسی ویدئو به متن داخل گوشی، یک‌بار مدل آفلاین را دریافت کنید (~۴۰ مگابایت).</string>
     <string name="model_download_btn">دانلود مدل گفتار آفلاین</string>
     <string name="model_downloading_fmt">در حال دانلود و آماده‌سازی مدل… %1$d٪</string>

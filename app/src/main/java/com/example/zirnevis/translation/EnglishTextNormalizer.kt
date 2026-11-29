@@ -139,6 +139,22 @@ object EnglishTextNormalizer {
         return text
     }
 
+    private val danglingEndingWords = setOf(
+        "to", "the", "a", "an", "of", "in", "on", "at", "for", "with", "from", "by", "as",
+        "and", "but", "or", "so", "because", "if", "when", "while", "that", "which", "who",
+        "is", "are", "was", "were", "be", "been", "being", "will", "would", "can", "could",
+        "should", "may", "might", "must", "have", "has", "had", "do", "does", "did",
+        "my", "your", "his", "her", "its", "our", "their", "this", "these", "those", "into",
+    )
+
+    fun endsWithDanglingWord(text: String): Boolean {
+        val lastToken = text.trim()
+            .trimEnd('.', '?', '!', ',', ';')
+            .substringAfterLast(' ')
+            .lowercase()
+        return lastToken in danglingEndingWords
+    }
+
     /**
      * Groups neighboring cues that belong to the same spoken clause/sentence so offline
      * ML Kit translates grammatically complete English sentences instead of broken fragments.
@@ -167,9 +183,10 @@ object EnglishTextNormalizer {
                 val prev = current.last()
                 val gapMs = cue.startMs - prev.endMs
                 val prevText = prev.englishText.trim()
-                val endsSentence = prevText.endsWith('.') || prevText.endsWith('?') || prevText.endsWith('!')
-                val hardPause = gapMs >= 600L
-                val wouldOverflow = current.size >= 3 || (currentLen + 1 + cue.englishText.length) > 220
+                val endsSentence = (prevText.endsWith('.') || prevText.endsWith('?') || prevText.endsWith('!')) &&
+                    !endsWithDanglingWord(prevText)
+                val hardPause = gapMs >= 750L
+                val wouldOverflow = current.size >= 4 || (currentLen + 1 + cue.englishText.length) > 280
 
                 if (endsSentence || hardPause || wouldOverflow) {
                     flush()

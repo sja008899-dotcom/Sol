@@ -56,6 +56,26 @@ class SrtFormatterTest {
     }
 
     @Test
+    fun segmentWordsToCues_doesNotPunctuateMidSentenceUtteranceEndOrDanglingWord() {
+        val words = listOf(
+            WordTimestamp("we", 0L, 200L),
+            WordTimestamp("want", 220L, 450L),
+            WordTimestamp("to", 470L, 650L, isUtteranceEnd = true),
+            WordTimestamp("explain", 900L, 1_250L),
+            WordTimestamp("this", 1_270L, 1_500L),
+            WordTimestamp("clearly", 1_520L, 1_900L),
+        )
+        val cues = SrtFormatter.segmentWordsToCues(words, totalDurationMs = 5_000L)
+        assertEquals(2, cues.size)
+        assertEquals("We want to", cues[0].englishText)
+        assertEquals("Explain this clearly.", cues[1].englishText)
+
+        val groups = EnglishTextNormalizer.groupCuesIntoSentences(cues)
+        assertEquals(1, groups.size)
+        assertEquals("We want to Explain this clearly.", groups[0].normalizedEnglishSentence)
+    }
+
+    @Test
     fun persianClauseSplitter_distributesTranslationWithoutEmptyFragments() {
         val cues = listOf(
             SubtitleCue("1", 1, 0L, 2_000L, "First I open the settings menu", ""),

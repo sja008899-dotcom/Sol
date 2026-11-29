@@ -60,9 +60,10 @@ object SrtFormatter {
                 end = end.coerceAtMost(totalDurationMs)
             }
             val rawText = currentWords.joinToString(" ") { it.word.trim() }.trim()
+            val shouldPunctuate = endedSentence && !EnglishTextNormalizer.endsWithDanglingWord(rawText)
             val text = EnglishTextNormalizer.cleanAsrEnglishText(
                 raw = rawText,
-                addTerminalPunctuation = endedSentence,
+                addTerminalPunctuation = shouldPunctuate,
             )
             if (text.isNotEmpty()) {
                 cues.add(
@@ -89,15 +90,16 @@ object SrtFormatter {
                 val wouldExceedWords = currentWords.size >= MAX_WORDS_PER_CUE
                 val wouldExceedChars = currentChars + 1 + w.word.length > MAX_CHARS_PER_CUE
                 val wouldExceedDuration = spanMs > MAX_CUE_DURATION_MS
-                val hasHardPause = gapMs >= PAUSE_SPLIT_THRESHOLD_MS || prev.isUtteranceEnd
+                val hasRealPause = gapMs >= PAUSE_SPLIT_THRESHOLD_MS
+                val hasHardSplit = hasRealPause || prev.isUtteranceEnd
                 val cleanWordLower = w.word.trim().lowercase(Locale.US)
                 val isClauseBoundary = currentWords.size >= 7 &&
                     (cleanWordLower in clauseBreakStarters || gapMs >= SOFT_PAUSE_SPLIT_MS)
 
-                if (hasHardPause || isClauseBoundary || wouldExceedWords || wouldExceedChars || wouldExceedDuration) {
+                if (hasHardSplit || isClauseBoundary || wouldExceedWords || wouldExceedChars || wouldExceedDuration) {
                     flushGroup(
                         nextStartMs = w.startMs,
-                        endedSentence = hasHardPause,
+                        endedSentence = hasRealPause,
                     )
                 }
             }

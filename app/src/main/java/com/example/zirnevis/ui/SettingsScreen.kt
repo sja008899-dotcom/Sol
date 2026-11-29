@@ -281,7 +281,7 @@ fun SettingsScreen(viewModel: StudioViewModel) {
                         when (val s = voskState) {
                             is VoskEnModelState.Ready -> {
                                 Text(
-                                    text = stringResource(R.string.model_ready) + " (${s.sizeMb} MB)",
+                                    text = "${stringResource(R.string.model_ready)} • ${s.sizeMb} مگابایت",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.tertiary,
                                 )

@@ -152,15 +152,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     statusMessage = "در حال بررسی مشخصات ویدئو داخل گوشی…",
                 )
 
-                val prefsSnapshot = projectStore.getPreferencesSnapshot()
-                if (prefsSnapshot.translationMode == TranslationMode.GEMINI_TEXT_ONLY &&
-                    !subtitleTranslator.ensureFirebaseReady()
-                ) {
-                    throw IllegalStateException(
-                        com.example.zirnevis.translation.SubtitleTranslator.MISSING_FIREBASE_MSG,
-                    )
-                }
-
                 val meta = VideoMetadataInspector.inspect(app, uri)
                 if (!meta.hasAudioTrack) {
                     throw IllegalStateException("این ویدئو صدای قابل تشخیص ندارد.")
@@ -239,7 +230,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     height = meta.height,
                     createdAtMs = System.currentTimeMillis(),
                     cues = translationResult.cues,
-                    translationMode = prefs.translationMode,
+                    translationMode = translationResult.effectiveMode,
                     textBytesSent = translationResult.textBytesSent,
                 )
                 projectStore.saveProject(project)
@@ -248,7 +239,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 _processing.value = ProcessingProgress(
                     stage = ProcessingStage.COMPLETED,
                     progressFraction = 1f,
-                    statusMessage = "زیرنویس فارسی آماده شد!",
+                    statusMessage = translationResult.usedFallbackNotice ?: "زیرنویس فارسی آماده شد!",
                     videoTitle = meta.title,
                     videoSizeBytes = meta.fileSizeBytes,
                     textBytesSent = translationResult.textBytesSent,
@@ -286,7 +277,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 projectStore.saveProject(
                     current.copy(
                         cues = result.cues,
-                        translationMode = mode,
+                        translationMode = result.effectiveMode,
                         textBytesSent = result.textBytesSent,
                     ),
                 )

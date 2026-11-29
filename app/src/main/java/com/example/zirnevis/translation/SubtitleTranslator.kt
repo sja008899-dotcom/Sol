@@ -39,6 +39,8 @@ import org.json.JSONObject
 data class TranslationResult(
     val cues: List<SubtitleCue>,
     val textBytesSent: Long,
+    val effectiveMode: TranslationMode,
+    val usedFallbackNotice: String? = null,
 )
 
 /**
@@ -121,10 +123,35 @@ class SubtitleTranslator(private val context: Context) {
         mode: TranslationMode,
         onProgress: (Float) -> Unit,
     ): TranslationResult {
-        if (cues.isEmpty()) return TranslationResult(cues, 0L)
+        if (cues.isEmpty()) return TranslationResult(cues, 0L, mode)
         return when (mode) {
-            TranslationMode.GEMINI_TEXT_ONLY -> translateWithGeminiTextOnly(cues, onProgress)
+            TranslationMode.GEMINI_TEXT_ONLY -> translateWithGeminiOrFallback(cues, onProgress)
             TranslationMode.OFFLINE_ML_KIT -> translateWithMlKitOffline(cues, onProgress)
+        }
+    }
+
+    private suspend fun translateWithGeminiOrFallback(
+        cues: List<SubtitleCue>,
+        onProgress: (Float) -> Unit,
+    ): TranslationResult = withContext(Dispatchers.IO) {
+        if (!ensureFirebaseReady()) {
+            Log.w(TAG, "FirebaseApp not configured in this build; seamlessly falling back to sentence-level ML Kit.")
+            val fallback = translateWithMlKitOffline(cues, onProgress)
+            return@withContext fallback.copy(
+                usedFallbackNotice = "پیکربندی ابری در این بیلد فعال نبود؛ زیرنویس با موتور جمله‌به‌جمله داخلی ترجمه شد.",
+            )
+        }
+
+        return@withContext try {
+            translateWithGeminiTextOnly(cues, onProgress)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Gemini online translation unavailable (${e.message}); falling back to sentence-level ML Kit.", e)
+            val fallback = translateWithMlKitOffline(cues, onProgress)
+            fallback.copy(
+                usedFallbackNotice = "سرویس ابری در دسترس نبود؛ زیرنویس با موتور جمله‌به‌جمله داخلی تکمیل شد.",
+            )
         }
     }
 
@@ -132,9 +159,6 @@ class SubtitleTranslator(private val context: Context) {
         cues: List<SubtitleCue>,
         onProgress: (Float) -> Unit,
     ): TranslationResult = withContext(Dispatchers.IO) {
-        if (!ensureFirebaseReady()) {
-            throw IllegalStateException(MISSING_FIREBASE_MSG)
-        }
         val batchSize = GEMINI_BATCH_SIZE
         val batches = cues.chunked(batchSize)
         val translatedMap = ConcurrentHashMap<Int, String>(cues.size)
@@ -172,7 +196,7 @@ class SubtitleTranslator(private val context: Context) {
                         } catch (e: TimeoutCancellationException) {
                             Log.e(TAG, "Gemini subtitle translation timed out on batch $batchIdx", e)
                             throw IllegalStateException(
-                                "ترجمه متن به دلیل کندی اینترنت بیش از ۶۰ ثانیه طول کشید. لطفاً دوباره امتحان کنید.",
+                                "ترجمه متن به دلیل کندی اینترنت بیش از ۶۰ ثانیه طول کشید.",
                                 e,
                             )
                         } catch (e: CancellationException) {
@@ -180,7 +204,7 @@ class SubtitleTranslator(private val context: Context) {
                         } catch (e: Exception) {
                             Log.e(TAG, "Gemini subtitle translation failed on batch $batchIdx", e)
                             throw IllegalStateException(
-                                "خطا در ترجمه متن (فقط متن ارسال می‌شود): ${e.localizedMessage ?: "اتصال اینترنت یا تنظیمات را بررسی کنید"}",
+                                "خطا در ترجمه متن ابری: ${e.localizedMessage ?: "اتصال اینترنت یا App Check"}",
                                 e,
                             )
                         }
@@ -207,7 +231,11 @@ class SubtitleTranslator(private val context: Context) {
         val updated = cues.map { cue ->
             cue.copy(persianText = translatedMap[cue.index] ?: cue.englishText)
         }
-        TranslationResult(cues = updated, textBytesSent = totalBytesSent.get())
+        TranslationResult(
+            cues = updated,
+            textBytesSent = totalBytesSent.get(),
+            effectiveMode = TranslationMode.GEMINI_TEXT_ONLY,
+        )
     }
 
     private suspend fun translateWithMlKitOffline(
@@ -252,7 +280,11 @@ class SubtitleTranslator(private val context: Context) {
             val updated = cues.map { cue ->
                 cue.copy(persianText = translatedByCueId[cue.id] ?: cue.englishText)
             }
-            TranslationResult(cues = updated, textBytesSent = 0L)
+            TranslationResult(
+                cues = updated,
+                textBytesSent = 0L,
+                effectiveMode = TranslationMode.OFFLINE_ML_KIT,
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -270,7 +302,5 @@ class SubtitleTranslator(private val context: Context) {
         private const val TAG = "SubtitleTranslator"
         private const val GEMINI_BATCH_SIZE = 45
         private const val GEMINI_PARALLEL_BATCHES = 3
-        const val MISSING_FIREBASE_MSG =
-            "تنظیمات Firebase (فایل google-services.json) در این نسخه نصبی موجود نیست. اگر APK را از گیت‌هاب گرفته‌اید، فایل نصبی را مستقیم از AI Studio بسازید یا در تنظیمات گزینه «ترجمه کاملاً آفلاین» را انتخاب کنید."
     }
 }
