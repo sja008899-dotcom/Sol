@@ -56,6 +56,7 @@ jobs:
       - name: Prepare Deterministic Debug Keystore & Env
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           chmod +x gradlew
           ./gradlew --version
@@ -73,6 +74,12 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          if [ -n "${GOOGLE_SERVICES_JSON_BASE64}" ] && [ ! -s app/google-services.json ]; then
+            printf '%s' "${GOOGLE_SERVICES_JSON_BASE64}" | tr -d '\r\n' | base64 -d > app/google-services.json
+          fi
+          if [ ! -s app/google-services.json ]; then
+            echo "::warning::app/google-services.json is missing; online Gemini mode will require GOOGLE_SERVICES_JSON_BASE64 secret or committing app/google-services.json."
           fi
           touch .env
 

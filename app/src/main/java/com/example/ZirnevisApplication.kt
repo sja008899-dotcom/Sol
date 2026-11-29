@@ -13,7 +13,7 @@ class AppContainer(application: Application) {
     val projectStore by lazy { ProjectStore(application) }
     val voskModelManager by lazy { VoskModelManager(application) }
     val speechTranscriber by lazy { OnDeviceSpeechTranscriber(application, voskModelManager) }
-    val subtitleTranslator by lazy { SubtitleTranslator() }
+    val subtitleTranslator by lazy { SubtitleTranslator(application) }
     val exporter by lazy { SubtitleBurnInExporter(application) }
     val deviceHealthChecker by lazy { DeviceHealthChecker(application) }
 }

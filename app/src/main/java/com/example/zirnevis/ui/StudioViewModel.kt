@@ -152,6 +152,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     statusMessage = "در حال بررسی مشخصات ویدئو داخل گوشی…",
                 )
 
+                val prefsSnapshot = projectStore.getPreferencesSnapshot()
+                if (prefsSnapshot.translationMode == TranslationMode.GEMINI_TEXT_ONLY &&
+                    !subtitleTranslator.ensureFirebaseReady()
+                ) {
+                    throw IllegalStateException(
+                        com.example.zirnevis.translation.SubtitleTranslator.MISSING_FIREBASE_MSG,
+                    )
+                }
+
                 val meta = VideoMetadataInspector.inspect(app, uri)
                 if (!meta.hasAudioTrack) {
                     throw IllegalStateException("این ویدئو صدای قابل تشخیص ندارد.")

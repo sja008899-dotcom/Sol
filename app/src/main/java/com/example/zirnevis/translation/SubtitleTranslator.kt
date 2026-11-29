@@ -1,9 +1,11 @@
 package com.example.zirnevis.translation
 
+import android.content.Context
 import android.util.Log
 import com.example.zirnevis.model.SubtitleCue
 import com.example.zirnevis.model.TranslationMode
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ThinkingLevel
@@ -43,7 +45,14 @@ data class TranslationResult(
  * Translates ONLY the extracted English subtitle strings into Persian.
  * Video files and audio streams are NEVER accessed or transmitted by this class.
  */
-class SubtitleTranslator {
+class SubtitleTranslator(private val context: Context) {
+
+    fun ensureFirebaseReady(): Boolean {
+        if (FirebaseApp.getApps(context).isNotEmpty()) return true
+        return runCatching {
+            FirebaseApp.initializeApp(context) != null || FirebaseApp.getApps(context).isNotEmpty()
+        }.getOrDefault(false)
+    }
 
     private val translationSchema = Schema.obj(
         properties = mapOf(
@@ -123,6 +132,9 @@ class SubtitleTranslator {
         cues: List<SubtitleCue>,
         onProgress: (Float) -> Unit,
     ): TranslationResult = withContext(Dispatchers.IO) {
+        if (!ensureFirebaseReady()) {
+            throw IllegalStateException(MISSING_FIREBASE_MSG)
+        }
         val batchSize = GEMINI_BATCH_SIZE
         val batches = cues.chunked(batchSize)
         val translatedMap = ConcurrentHashMap<Int, String>(cues.size)
@@ -258,5 +270,7 @@ class SubtitleTranslator {
         private const val TAG = "SubtitleTranslator"
         private const val GEMINI_BATCH_SIZE = 45
         private const val GEMINI_PARALLEL_BATCHES = 3
+        const val MISSING_FIREBASE_MSG =
+            "تنظیمات Firebase (فایل google-services.json) در این نسخه نصبی موجود نیست. اگر APK را از گیت‌هاب گرفته‌اید، فایل نصبی را مستقیم از AI Studio بسازید یا در تنظیمات گزینه «ترجمه کاملاً آفلاین» را انتخاب کنید."
     }
 }
